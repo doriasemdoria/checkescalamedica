@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Check-ins Médicos</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0d1117;
+  --card:#161b22;
+  --border:#30363d;
+  --text:#e6edf3;
+  --muted:#8b949e;
+  --accent:#3fb950;
+  --danger:#f85149;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font-family:'JetBrains Mono', monospace;
+}
+header{
+  padding:16px;
+  text-align:center;
+  font-weight:600;
+  letter-spacing:.5px;
+}
+.container{
+  max-width:720px;
+  margin:auto;
+  padding:12px;
+  padding-bottom:90px;
+}
+.card{
+  background:var(--card);
+  border:1px solid var(--border);
+  border-radius:16px;
+  padding:14px;
+  margin-bottom:12px;
+  box-shadow:0 10px 30px rgba(0,0,0,.35);
+}
+.card h3{
+  margin:0 0 10px;
+  font-size:14px;
+  color:var(--muted);
+  font-weight:600;
+}
+input,select{
+  width:100%;
+  padding:12px;
+  border-radius:10px;
+  border:1px solid var(--border);
+  background:#0d1117;
+  color:var(--text);
+  margin-bottom:8px;
+  font-family:inherit;
+}
+button{
+  width:100%;
+  padding:14px;
+  border-radius:12px;
+  border:none;
+  background:var(--accent);
+  color:#000;
+  font-weight:700;
+  cursor:pointer;
+  transition:.15s ease;
+}
+button:active{transform:scale(.97)}
+button.secondary{
+  background:#21262d;
+  color:var(--text);
+  border:1px solid var(--border);
+}
+button.danger{background:var(--danger);color:#fff}
+.record{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  padding:10px;
+  border:1px solid var(--border);
+  border-radius:10px;
+  margin-bottom:6px;
+  background:#0d1117;
+}
+.record small{color:var(--muted)}
+.output{
+  white-space:pre-wrap;
+  font-size:13px;
+  line-height:1.5;
+}
+.fabbar{
+  position:fixed;
+  bottom:0;
+  left:0;
+  right:0;
+  background:rgba(13,17,23,.9);
+  backdrop-filter:blur(10px);
+  border-top:1px solid var(--border);
+  padding:10px;
+  display:flex;
+  gap:8px;
+}
+.toast{
+  position:fixed;
+  bottom:80px;
+  left:50%;
+  transform:translateX(-50%);
+  background:#161b22;
+  border:1px solid var(--border);
+  padding:10px 16px;
+  border-radius:999px;
+  opacity:0;
+  transition:.25s ease;
+  pointer-events:none;
+}
+.toast.show{opacity:1}
+.autocomplete{
+  position:relative;
+}
+.autolist{
+  position:absolute;
+  left:0;right:0;top:100%;
+  background:#0d1117;
+  border:1px solid var(--border);
+  border-radius:10px;
+  max-height:160px;
+  overflow:auto;
+  z-index:10;
+}
+.autolist div{
+  padding:10px;
+  cursor:pointer;
+}
+.autolist div:hover{background:#161b22}
+</style>
+</head>
+<body>
+<header>CHECK-IN / CHECK-OUT</header>
+<div class="container">
+
+<div class="card">
+<h3>Base de médicos</h3>
+<input id="docName" placeholder="Nome do médico" />
+<input id="docCRM" placeholder="CRM" />
+<button class="secondary" onclick="addDoctor()">Adicionar médico</button>
+</div>
+
+<div class="card">
+<h3>Novo registro</h3>
+<div class="autocomplete">
+<input id="searchDoctor" placeholder="Buscar médico..." oninput="filterDoctors()" />
+<div id="autoList" class="autolist" style="display:none"></div>
+</div>
+<select id="unit">
+<option>UNIDADE TAIPAS</option>
+<option>UNIDADE FRANCO DA ROCHA</option>
+</select>
+<select id="sector">
+<option>Pronto Socorro Infantil</option>
+<option>UTI Neonatal</option>
+<option>UTI Pediátrica</option>
+<option>Enfermaria</option>
+</select>
+<select id="type">
+<option value="in">Check-in</option>
+<option value="out">Check-out</option>
+</select>
+<input id="time" placeholder="Horário (HH:MM)" />
+<button onclick="addRecord()">Adicionar registro</button>
+</div>
+
+<div class="card">
+<h3>Registros</h3>
+<div id="records"></div>
+</div>
+
+<div class="card">
+<h3>Mensagem</h3>
+<div id="output" class="output"></div>
+</div>
+
+</div>
+
+<div class="fabbar">
+<button onclick="generateText()">Gerar texto</button>
+<button class="secondary" onclick="copyText()">Copiar</button>
+<button class="danger" onclick="clearAll()">Limpar</button>
+</div>
+
+<div id="toast" class="toast">Copiado!</div>
+
+<script>
+let doctors = JSON.parse(localStorage.getItem('doctors')||'[]');
+let records = [];
+let selectedDoctor = null;
+
+function saveDoctors(){
+  localStorage.setItem('doctors', JSON.stringify(doctors));
+}
+
+function addDoctor(){
+  const name = docName.value.trim();
+  const crm = docCRM.value.trim();
+  if(!name||!crm) return;
+  doctors.push({name,crm});
+  saveDoctors();
+  docName.value='';docCRM.value='';
+  toast('Médico adicionado');
+}
+
+function filterDoctors(){
+  const q = searchDoctor.value.toLowerCase();
+  const list = autoList;
+  if(!q){list.style.display='none';return}
+  const results = doctors.filter(d=>
+    d.name.toLowerCase().includes(q)||d.crm.includes(q)
+  ).slice(0,8);
+  list.innerHTML='';
+  results.forEach(d=>{
+    const div=document.createElement('div');
+    div.textContent=`${d.name} ${d.crm}`;
+    div.onclick=()=>{
+      selectedDoctor=d;
+      searchDoctor.value=d.name;
+      list.style.display='none';
+    };
+    list.appendChild(div);
+  });
+  list.style.display=results.length?'block':'none';
+}
+
+function addRecord(){
+  if(!selectedDoctor) return toast('Selecione o médico');
+  const t=time.value.trim();
+  if(!t) return toast('Informe o horário');
+  records.push({
+    doctor:selectedDoctor,
+    unit:unit.value,
+    sector:sector.value,
+    type:type.value,
+    time:t
+  });
+  renderRecords();
+  time.value='';
+  navigator.vibrate?.(40);
+}
+
+function renderRecords(){
+  records.sort((a,b)=>a.time.localeCompare(b.time));
+  recordsDiv.innerHTML='';
+  records.forEach((r,i)=>{
+    const el=document.createElement('div');
+    el.className='record';
+    el.innerHTML=`<div><strong>${r.doctor.name}</strong><br><small>${r.unit} • ${r.sector} • ${r.time}</small></div>
+    <button class="danger" style="width:auto;padding:6px 10px" onclick="removeRecord(${i})">✕</button>`;
+    recordsDiv.appendChild(el);
+  });
+}
+
+function removeRecord(i){
+  records.splice(i,1);
+  renderRecords();
+}
+
+function generateText(){
+  const today=new Date().toLocaleDateString('pt-BR');
+  let txt=`✅ *CHECK-INs ${today}*\n\n`;
+
+  const ins=records.filter(r=>r.type==='in');
+  const outs=records.filter(r=>r.type==='out');
+
+  function group(arr){
+    const map={};
+    arr.forEach(r=>{
+      map[r.unit]=map[r.unit]||{};
+      map[r.unit][r.sector]=map[r.unit][r.sector]||[];
+      map[r.unit][r.sector].push(r);
+    });
+    return map;
+  }
+
+  function build(map){
+    let s='';
+    for(const u in map){
+      s+=`🏥 \`${u}\`\n\n`;
+      for(const sec in map[u]){
+        s+=`_${sec}:_\n`;
+        map[u][sec].forEach(r=>{
+          s+=`${r.doctor.name} ${r.doctor.crm} - ${r.time}\n`;
+        });
+        s+='\n';
+      }
+    }
+    return s;
+  }
+
+  txt+=build(group(ins));
+  txt+=`👋 *CHECK-OUTs ${today}*\n\n`;
+  txt+=build(group(outs));
+  output.textContent=txt;
+}
+
+async function copyText(){
+  const text=output.textContent;
+  try{
+    await navigator.clipboard.writeText(text);
+  }catch{
+    const ta=document.createElement('textarea');
+    ta.value=text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+  }
+  toast('Copiado!');
+}
+
+function clearAll(){
+  records=[];
+  renderRecords();
+  output.textContent='';
+}
+
+function toast(msg){
+  const t=document.getElementById('toast');
+  t.textContent=msg;
+  t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'),1600);
+}
+</script>
+</body>
+</html>
